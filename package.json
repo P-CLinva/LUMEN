@@ -1,0 +1,10 @@
+{
+  "name": "lumen-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local-first workspace for ideas, projects, and connected knowledge.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
