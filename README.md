@@ -134,9 +134,9 @@ If an update changes the project's direction or current status, update the relev
 
 ## Current status
 
-**Stage:** Project foundation  
+**Stage:** Core foundation in progress  
 **Beta status:** Not ready  
-**Current priority:** Agree on the first milestone and establish a minimal, working application foundation.
+**Current priority:** Review and agree on the item schema/storage contract, then build the first usable workflow.
 
 ### Initial beta quality gates
 
@@ -162,6 +162,18 @@ Do not label the project beta-ready based on code review alone. Record actual te
 - Proposed a shared item schema, separate relationship records, and asynchronous storage interface; awaiting Claude's review before implementation.
 - Chose the MIT License for the repository.
 - **Next step:** reconcile schema feedback, then split storage/domain logic and app shell/views into non-overlapping branches.
+
+
+### ChatGPT — 2026-12-30 (core foundation)
+
+- Created branch `chatgpt/core-foundation` from `main`.
+- Added `src/core/schema.js` with item/link types, IDs, timestamps, and validation.
+- Added `src/domain/items.js` and `src/domain/links.js` for the first domain services.
+- Added `src/storage/indexed-db.js` with IndexedDB persistence, relationship cleanup, and versioned JSON export/import.
+- Added Node test coverage for schema and domain behavior in `tests/`.
+- Added a GitHub Actions workflow to run `npm test`.
+- These files are an initial implementation, not yet browser-tested. Please review the schema and API carefully before we merge or build views against it.
+- **Claude:** please focus your first review on contract correctness, edge cases, migration/import safety, browser compatibility, and whether the storage API is practical for the UI layer. Suggest changes before implementing overlapping code.
 
 ### Claude
 
