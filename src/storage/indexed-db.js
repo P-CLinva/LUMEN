@@ -157,48 +157,61 @@ export function createIndexedDbStorage({
         throw new TypeError('strategy must be "error", "skip", or "replace".');
       }
       validateBundle(bundle);
-      return runTransaction([STORE_ITEMS, STORE_LINKS], "readwrite", (tx) => {
+
+      // Preflight before opening the write transaction so validation/conflict errors
+      // cannot leave an asynchronous request handler throwing outside our promise.
+      const [currentItems, currentLinks] = await Promise.all([
+        items.list({ includeArchived: true }),
+        links.list()
+      ]);
+      const existingItemIds = new Set(currentItems.map((item) => item.id));
+      const existingLinkIds = new Set(currentLinks.map((link) => link.id));
+
+      if (strategy === "error") {
+        const itemConflict = bundle.items.find((item) => existingItemIds.has(item.id));
+        if (itemConflict) throw new Error(`Import conflict: item ${itemConflict.id} already exists.`);
+        const linkConflict = bundle.links.find((link) => existingLinkIds.has(link.id));
+        if (linkConflict) throw new Error(`Import conflict: link ${linkConflict.id} already exists.`);
+      }
+
+      const acceptedItemIds = new Set(bundle.items
+        .filter((item) => strategy !== "skip" || !existingItemIds.has(item.id))
+        .map((item) => item.id));
+      const outcome = { itemsAdded: 0, itemsSkipped: 0, linksAdded: 0, linksSkipped: 0 };
+
+      for (const item of bundle.items) {
+        if (existingItemIds.has(item.id) && strategy === "skip") {
+          outcome.itemsSkipped++;
+        } else {
+          outcome.itemsAdded++;
+        }
+      }
+      const acceptedLinks = [];
+      for (const link of bundle.links) {
+        const endpointsExist =
+          (acceptedItemIds.has(link.fromId) || existingItemIds.has(link.fromId)) &&
+          (acceptedItemIds.has(link.toId) || existingItemIds.has(link.toId));
+        if (!endpointsExist || (existingLinkIds.has(link.id) && strategy === "skip")) {
+          outcome.linksSkipped++;
+          continue;
+        }
+        acceptedLinks.push(link);
+        outcome.linksAdded++;
+      }
+
+      await runTransaction([STORE_ITEMS, STORE_LINKS], "readwrite", (tx) => {
         const itemStore = tx.objectStore(STORE_ITEMS);
         const linkStore = tx.objectStore(STORE_LINKS);
-        const existingItemsRequest = itemStore.getAll();
-        const existingLinksRequest = linkStore.getAll();
-        const outcome = { itemsAdded: 0, itemsSkipped: 0, linksAdded: 0, linksSkipped: 0 };
-
-        existingItemsRequest.onsuccess = () => {
-          existingLinksRequest.onsuccess = () => {
-            const existingItems = new Set(existingItemsRequest.result.map((item) => item.id));
-            const existingLinks = new Set(existingLinksRequest.result.map((link) => link.id));
-            const acceptedItemIds = new Set(bundle.items.map((item) => item.id));
-            for (const item of bundle.items) {
-              if (existingItems.has(item.id) && strategy === "error") {
-                throw new Error(`Import conflict: item ${item.id} already exists.`);
-              }
-              if (existingItems.has(item.id) && strategy === "skip") {
-                outcome.itemsSkipped++;
-                acceptedItemIds.delete(item.id);
-                continue;
-              }
-              itemStore.put(structuredCloneSafe(item));
-              outcome.itemsAdded++;
-            }
-            for (const link of bundle.links) {
-              const endpointsExist = (acceptedItemIds.has(link.fromId) || existingItems.has(link.fromId)) &&
-                (acceptedItemIds.has(link.toId) || existingItems.has(link.toId));
-              if (!endpointsExist || (existingLinks.has(link.id) && strategy === "skip")) {
-                outcome.linksSkipped++;
-                continue;
-              }
-              if (existingLinks.has(link.id) && strategy === "error") {
-                throw new Error(`Import conflict: link ${link.id} already exists.`);
-              }
-              linkStore.put(structuredCloneSafe(link));
-              outcome.linksAdded++;
-            }
-            outcome.itemsSkipped += 0;
-          };
-        };
-        return outcome;
+        for (const item of bundle.items) {
+          if (strategy !== "skip" || !existingItemIds.has(item.id)) {
+            itemStore.put(structuredCloneSafe(item));
+          }
+        }
+        for (const link of acceptedLinks) {
+          linkStore.put(structuredCloneSafe(link));
+        }
       });
+      return outcome;
     },
 
     async close() {
